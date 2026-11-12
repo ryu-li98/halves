@@ -1,0 +1,8 @@
+# Keep personal financial data out of the repository
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.halves.json
+Expense-samples/
+.DS_Store

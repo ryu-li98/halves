@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Halves</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  try { if ((localStorage.getItem("halves-theme") || localStorage.getItem("expense-calculator-theme")) === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Slim frosted bar: trip, dates, currency, files -->
+<header class="top" id="top">
+  <div class="bar">
+    <input id="tripName" class="inline title-in" aria-label="Trip name" value="Untitled trip" spellcheck="false">
+    <div class="fx" title="Used to convert cash and other expenses you enter in local currency. Card rows use the USD amount your bank charged.">
+      <select class="field plain" id="currency" aria-label="Local currency"></select>
+      <span class="num fxeq">1 USD =</span>
+      <input type="number" class="field num" id="rate" step="0.0001" min="0" aria-label="Cash exchange rate">
+      <span id="rateCur" class="num fxeq">JPY</span>
+    </div>
+    <div class="files" role="toolbar" aria-label="File">
+      <button type="button" class="btn theme-btn" id="bTheme" aria-label="Switch to light mode" title="Switch to light mode">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.2 14.6A8.4 8.4 0 0 1 9.4 3.8a8.6 8.6 0 1 0 10.8 10.8Z" /></svg>
+      </button>
+      <button class="btn ghost" id="bNew">New</button>
+      <button class="btn ghost" id="bOpen">Open</button>
+      <button class="btn save" id="bSave">Save</button>
+      <button class="btn ghost" id="bSaveAs">Save as</button>
+    </div>
+  </div>
+</header>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+
+<main class="page">
+  <!-- 1. The scale: who paid what, who owes whom -->
+  <section class="scale" id="scale" aria-label="Balance" aria-live="polite"></section>
+
+  <!-- 2. Money sources: one slim bar of pills; each pill opens its own menu -->
+  <section class="srcbar" id="srcbar" aria-label="Money sources">
+    <span class="lbl srclbl">Sources</span>
+    <div class="spills" id="strip"></div>
+    <div class="srcacts">
+      <button class="btn primary small" data-act="import">Import statement</button>
+      <button class="btn small" data-act="add">Add expense</button>
+    </div>
+    <input type="file" id="fileImport" accept=".csv,.xlsx,.xlsm,.txt" hidden>
+    <input type="file" id="fileOpen" accept=".json,application/json" hidden>
+  </section>
+
+  <!-- 3. Sort one row at a time + the full ledger -->
+  <section class="work">
+    <div class="inbox" id="inbox" aria-label="Sort transactions"></div>
+
+    <div class="ledgercol">
+    <div class="sechead"><h2 id="ledgerHead">Ledger <span class="hs" id="txCount"></span></h2></div>
+    <div class="board" id="board" aria-labelledby="ledgerHead">
+      <div class="bhead">
+        <div class="filters" id="filters" role="toolbar" aria-label="Filter by assignment"></div>
+        <div class="frow2">
+          <select class="field" id="srcFilter" aria-label="Filter by card"></select>
+          <input type="text" class="field search" id="search" placeholder="Search" aria-label="Search transactions">
+        </div>
+      </div>
+      <div class="rows" id="rows" tabindex="-1"></div>
+      <div class="bulk" id="bulk" hidden role="toolbar" aria-label="Assign selected rows"></div>
+    </div>
+    </div>
+  </section>
+</main>
+
+<div class="pop" id="pop" role="dialog" hidden></div>
+<div class="editor" id="editor" role="dialog" aria-labelledby="edTitle" hidden></div>
+<div class="scrim" id="scrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"></div></div>
+
+<script src="app.js"></script>
+</body>
+</html>
