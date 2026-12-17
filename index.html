@@ -24,6 +24,12 @@
       <input type="number" class="field num" id="rate" step="0.0001" min="0" aria-label="Cash exchange rate">
       <span id="rateCur" class="num fxeq">JPY</span>
     </div>
+    <div class="cloud" id="cloud">
+      <span class="sync" id="sync" aria-live="polite"></span>
+      <span class="peers" id="peers" hidden aria-label="Also here"></span>
+      <button type="button" class="btn small" id="bShare" hidden>Share</button>
+      <button type="button" class="btn ghost acct-btn" id="f-acct" hidden>Sign in</button>
+    </div>
     <div class="files" role="toolbar" aria-label="File">
       <button type="button" class="btn theme-btn" id="bTheme" aria-label="Switch to light mode" title="Switch to light mode">
         <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></svg>
@@ -80,5 +86,6 @@
 <div class="scrim" id="scrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"></div></div>
 
 <script src="app.js"></script>
+<script type="module" src="cloud.js"></script>
 </body>
 </html>

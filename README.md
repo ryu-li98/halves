@@ -2,7 +2,7 @@
 
 Split a trip's expenses between two people: import each card's statement, sort every charge as Split, one person's, or Skip, and see who owes whom.
 
-Open `index.html` in a browser, or host the folder on GitHub Pages. There's no server and no account: your statements are read in the browser and never uploaded. The only things that leave your computer are the map lookups described under **Map**.
+Open `index.html` in a browser, or use the hosted version on GitHub Pages. Statements are read in the browser and never uploaded. Trips stay on your computer unless you put one online to share it (see **Sharing a trip**). The other thing that leaves your computer is the map lookups described under **Map**.
 
 ## How it works
 
@@ -37,3 +37,45 @@ For card rows, the Sort card shows a map of where the charge happened (scroll or
 - US street addresses are searched first; addresses abroad are often wrong on statements, so they are ignored.
 
 Lookups use OpenStreetMap (only the merchant name, city and country are sent, never amounts), one request per second, and are saved with the row. Map images come from Esri's public basemaps (no key needed): Dark Gray Canvas in dark mode, World Street Map in light mode. Needs an internet connection.
+
+## Sharing a trip
+
+On the website (not a copy opened from your computer), **Sign in** with Google, then click **Put online**. The trip moves into your online trips and the Share dialog opens: add your travel partner's Google account email. They sign in and find the trip under **Open** (or you send them the link).
+
+- Both of you see each other's sorting within a second or two. Edits are merged row by row, so sorting different rows at the same time never overwrites anything; only if you both change the very same row at the same moment does the later one win.
+- While you're both sorting, one of you works from the oldest charge forward and the other from the newest backward, so your Sort cards never show the same row. Your partner's avatar sits in the top bar (click it to jump to the row they have open), and their name tags the row in the ledger.
+- Edits made offline are kept on your device and sent when you're back online.
+- Only the owner can share the trip with more people or delete it. **Save** still writes a file, as a backup.
+- An online trip's rows (merchants, amounts and statement details) are stored in this app's Firebase project, readable only by the people the trip is shared with.
+
+### Firebase setup (for your own copy)
+
+The app uses the Firebase project configured at the top of `cloud.js`: Google sign-in (with your site's domain under Authentication → Settings → Authorized domains) and a Firestore database with these rules:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function me() { return request.auth.token.email.lower(); }
+    function trip(id) { return get(/databases/$(database)/documents/trips/$(id)).data; }
+
+    match /trips/{tripId} {
+      allow read:   if signedIn() && me() in resource.data.members;
+      allow create: if signedIn() && request.resource.data.owner == me()
+                    && request.resource.data.members == [me()];
+      allow update: if signedIn() && me() in resource.data.members
+                    && request.resource.data.owner == resource.data.owner
+                    && (me() == resource.data.owner
+                        || request.resource.data.members == resource.data.members);
+      allow delete: if signedIn() && me() == resource.data.owner;
+
+      match /presence/{email} {
+        allow read:  if signedIn() && me() in trip(tripId).members;
+        allow write: if signedIn() && email == me() && me() in trip(tripId).members;
+      }
+    }
+  }
+}
+```
+

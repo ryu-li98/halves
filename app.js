@@ -382,18 +382,27 @@ if (typeof document !== "undefined") (function boot() {
   let S = fresh();
   const PEOPLE = () => S.people.map((p, i) => ({ ...p, name: p.name || `Person ${i + 1}` }));
   let fileHandle = null, fileName = "", dirty = false;
+  // online (shared) trip, managed by cloud.js through window.HalvesApp; null while working on a local trip
+  let online = null;
+  const hooks = {};
   const undo = [], redo = [];
-  const ui = { filter: "all", src: "all", q: "", sel: new Set(), focus: null, later: new Set(), inboxFocus: false, current: null };
+  const ui = { filter: "all", src: "all", q: "", sel: new Set(), focus: null, later: new Set(), inboxFocus: false, current: null, lock: null, shown: null, peerRows: new Map(), backwards: false, movedAt: 0 };
 
   try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); if (d && d.S) { S = normalize(d.S); fileName = d.fileName || ""; dirty = !!d.dirty; } } catch (e) { /* storage unavailable */ }
 
+  let pushT = 0;
   function persist() {
+    if (online) { clearTimeout(pushT); pushT = setTimeout(() => hooks.push && hooks.push(), 450); return; }
     try { localStorage.setItem(DRAFT, JSON.stringify({ S, fileName, dirty })); } catch (e) { /* ignore */ }
+  }
+  function readDraft() {
+    try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); if (d && d.S) return { S: normalize(d.S), fileName: d.fileName || "", dirty: !!d.dirty }; } catch (e) { /* ignore */ }
+    return { S: fresh(), fileName: "", dirty: false };
   }
   function change(fn, msg) {
     undo.push(JSON.stringify(S)); if (undo.length > 150) undo.shift(); redo.length = 0;
     fn(); dirty = true; persist(); render();
-    if (msg) status(msg); else status(fileName ? `Unsaved changes to ${fileName}` : "Draft kept in this browser", false, true);
+    if (msg) status(msg); else if (!online) status(fileName ? `Unsaved changes to ${fileName}` : "Draft kept in this browser", false, true);
   }
   function doUndo(dir) {
     const from = dir < 0 ? undo : redo, to = dir < 0 ? redo : undo;
@@ -545,6 +554,8 @@ if (typeof document !== "undefined") (function boot() {
   function renderInbox() {
     inboxRendering = true;
     try { drawInbox(); } finally { inboxRendering = false; }
+    paintPeers();
+    if (hooks.rendered) hooks.rendered();
   }
   // A loose merchant key so "AplPay MOBILE ICOCA OSAKA JP" matches its other charges.
   const merchantKey = d => d.toUpperCase().replace(/^(APLPAY|SQ \*|TST\*|PAYPAL \*)\s*/, "").replace(/[^A-Z ]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
@@ -552,7 +563,15 @@ if (typeof document !== "undefined") (function boot() {
     const { q, list } = inboxList(), box = $("#inbox");
     const picked = ui.current && S.txns.find(x => x.id === ui.current);
     if (!picked) ui.current = null;
-    const t = picked || list[0];
+    let t = picked;
+    if (!t) {
+      // stay on the row already showing; otherwise take the next one. While you're both sorting, one of you
+      // works from the oldest charge and the other from the newest, so your cards never land on the same row.
+      const order = ui.backwards ? [...list].reverse() : list;
+      t = (ui.lock && list.find(x => x.id === ui.lock)) || order.find(x => !ui.peerRows.has(x.id)) || order[0];
+    }
+    ui.lock = t && t.owner == null ? t.id : null;
+    ui.shown = t ? t.id : null;
     ui.shown = t ? t.id : null;
     const head = `<div class="sechead"><h2>Sort <span class="hs">${q.length ? `${q.length} left` : "one at a time"}</span></h2></div>`;
     const [A, B] = PEOPLE();
@@ -669,10 +688,24 @@ if (typeof document !== "undefined") (function boot() {
       box.innerHTML = html;
     }
     renderBulk();
+    paintPeers();
     if (ui.focus) {
       const el = box.querySelector(`[data-id="${CSS.escape(ui.focus)}"]`);
       if (el && hadFocus && !ui.inboxFocus) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); }
     }
+  }
+
+  /* who else is looking at which row (online trips): a small tag in their colour */
+  function paintPeers() {
+    for (const el of $$(".ptag")) el.remove();
+    for (const [id, list] of ui.peerRows) {
+      const tags = list.map(p => `<span class="ptag" style="--pc:${p.color}" title="${esc(p.name)} has this row open">${esc(p.name)}</span>`).join("");
+      const row = $(`#rows [data-id="${CSS.escape(id)}"] .ds`);
+      if (row) row.insertAdjacentHTML("afterend", `<span class="ptags">${tags}</span>`);
+      const card = $(`#inbox .tcard[data-id="${CSS.escape(id)}"] .tmeta`);
+      if (card) card.insertAdjacentHTML("beforeend", `<span class="ptags">${list.map(p => `<span class="ptag" style="--pc:${p.color}">${esc(p.name)} is here too</span>`).join("")}</span>`);
+    }
+    for (const el of $$(".ptags:empty")) el.remove();
   }
 
   function renderBulk() {
@@ -1029,6 +1062,7 @@ if (typeof document !== "undefined") (function boot() {
   inbox.addEventListener("keydown", e => {
     const card = e.target.closest(".tcard"); if (!card || e.ctrlKey || e.metaKey || e.altKey) return;
     const keys = { "1": "shared", "2": 0, "3": 1, "0": "skip", "x": "skip", "s": "shared" };
+    if (e.key in keys && ui.movedAt && Date.now() - ui.movedAt < 450) { e.preventDefault(); return; } // the card just changed under you
     if (e.key in keys) { e.preventDefault(); inboxAssign(card.dataset.id, keys[e.key]); }
     else if ((e.key === "l" || e.key === "L") && card.querySelector("[data-later]")) { e.preventDefault(); ui.inboxFocus = true; ui.later.add(card.dataset.id); renderInbox(); }
   });
@@ -1393,9 +1427,17 @@ if (typeof document !== "undefined") (function boot() {
       } else $("#fileOpen").click();
     } catch (e) { if (e.name !== "AbortError") status("Couldn't open: " + e.message, true); }
   }
+  function leaveOnline() {
+    if (!online) return;
+    const j = JSON.stringify(S);
+    online = null; clearTimeout(pushT);
+    if (hooks.leave) hooks.leave(j);
+    undo.length = 0; redo.length = 0;
+  }
   async function load(text, name, handle = null) {
     const o = JSON.parse(text);
     if (!o || !Array.isArray(o.txns)) throw new Error("that isn't a Halves trip file");
+    leaveOnline();
     undo.push(JSON.stringify(S)); redo.length = 0;
     S = normalize(o); fileHandle = handle; fileName = name; dirty = false; ui.sel.clear(); ui.filter = "all"; ui.src = "all";
     persist(); render(); status(`Opened ${name}`);
@@ -1403,8 +1445,10 @@ if (typeof document !== "undefined") (function boot() {
   $("#fileOpen").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f) try { await load(await f.text(), f.name); } catch (err) { status("Couldn't open: " + err.message, true); } });
   $("#bSave").addEventListener("click", () => save(false));
   $("#bSaveAs").addEventListener("click", () => save(true));
-  $("#bOpen").addEventListener("click", open);
+  // signed in: Open lists your online trips first (cloud.js); otherwise it opens a file
+  $("#bOpen").addEventListener("click", e => { if (hooks.open && hooks.open(e.currentTarget)) return; open(); });
   $("#bNew").addEventListener("click", () => {
+    leaveOnline();
     change(() => { S = fresh(); S.people = JSON.parse(undo[undo.length - 1]).people; }, "Started a new trip. Ctrl+Z brings the last one back.");
     fileHandle = null; fileName = ""; ui.sel.clear(); ui.filter = "all"; ui.src = "all"; persist(); render();
   });
@@ -1468,7 +1512,77 @@ if (typeof document !== "undefined") (function boot() {
     else if (k === "z" && !inText) { e.preventDefault(); doUndo(e.shiftKey ? 1 : -1); }
     else if (k === "y" && !inText) { e.preventDefault(); doUndo(1); }
   });
-  addEventListener("beforeunload", persist);
+  addEventListener("beforeunload", () => { if (online) { if (hooks.push) hooks.push(); } else persist(); });
+
+  /* ---------- interface for cloud.js (online, shared trips) ---------- */
+  function setSync(t, bad) { const el = $("#sync"); if (!el) return; el.textContent = t || ""; el.classList.toggle("bad", !!bad); }
+  function resetView() { ui.sel.clear(); ui.later.clear(); ui.current = null; ui.lock = null; ui.filter = "all"; ui.src = "all"; closePop(false); }
+  window.HalvesApp = {
+    hooks,
+    json: () => JSON.stringify(S),
+    title: () => S.name || "Untitled trip",
+    isOnline: () => !!online,
+    // don't rebuild the page under someone typing a name or using a menu
+    busy: () => { const a = document.activeElement; return !!ps || !!(a && a.id !== "search" && a.matches && a.matches("#top input, #scale input, #pop input")); },
+    enterCloud(info, obj) {
+      if (!online) persist(); // keep the local trip as this browser's draft
+      online = info; S = normalize(obj); fileHandle = null; fileName = ""; dirty = false;
+      undo.length = 0; redo.length = 0; resetView(); closeEditor(); if (!$("#scrim").hidden) closeImporter();
+      render();
+    },
+    leaveCloud() {
+      online = null; clearTimeout(pushT);
+      const d = readDraft(); S = d.S; fileName = d.fileName; dirty = d.dirty; fileHandle = null;
+      undo.length = 0; redo.length = 0; resetView(); ui.peerRows = new Map(); ui.backwards = false; setSync("");
+      render();
+    },
+    openLocalDraft() { this.leaveCloud(); },
+    // someone else's edits arrived: show them, and rebase your undo history onto them
+    applyRemote(obj, remap) {
+      S = normalize(obj);
+      for (const st of [undo, redo]) for (let i = 0; i < st.length; i++) st[i] = remap(st[i]);
+      render();
+    },
+    setSync,
+    toast: (t, bad) => status(t, bad),
+    openFile: () => open(),
+    openMenu(btn, html, onPick, cls) {
+      openPop(btn, "cmenu" + (cls ? " " + cls : ""), p => {
+        p.innerHTML = html; p.setAttribute("role", "menu");
+        p.onclick = e => { const b = e.target.closest("[data-m]"); if (b) onPick(b.dataset.m); };
+        p.onkeydown = e => {
+          const items = $$("[data-m]", p), i = items.indexOf(document.activeElement);
+          if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(items.length - 1, i + 1)]?.focus(); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); items[Math.max(0, i - 1)]?.focus(); }
+        };
+        requestAnimationFrame(() => $("[data-m]", p)?.focus({ preventScroll: true }));
+      });
+    },
+    closeMenu: () => closePop(true),
+    menuAnchor: () => ps && ps.anchor,
+    viewRow: () => ui.shown,
+    rowLabel: id => (S.txns.find(t => t.id === id) || {}).desc || "",
+    setPeers(list, myEmail) {
+      const m = new Map();
+      for (const p of list) if (p.row && S.txns.some(t => t.id === p.row)) m.set(p.row, [...(m.get(p.row) || []), p]);
+      ui.peerRows = m;
+      const wasBackwards = !!ui.backwards;
+      ui.backwards = list.some(p => p.email < myEmail); // with a partner here, the later email sorts newest-first
+      // both of you on the same unsorted row (e.g. right after one of you opened the trip): the newest-first one moves
+      const clash = !ui.current && ui.lock && m.get(ui.lock);
+      if ((clash && ui.backwards) || (ui.backwards !== wasBackwards && !ui.current && ui.lock && ui.backwards)) {
+        ui.lock = null; ui.movedAt = Date.now();
+        renderInbox();
+        $("#inbox .tcard")?.classList.add("flash");
+      } else paintPeers();
+    },
+    goToRow(id) {
+      if (!S.txns.some(t => t.id === id)) return;
+      ui.filter = "all"; ui.src = "all"; ui.q = ""; $("#search").value = ""; renderBoard();
+      showInSort(id);
+      $(`#rows [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+    },
+  };
 
   render();
   if (dirty || fileName) status(dirty ? "Restored your draft" : `Opened ${fileName}`);
