@@ -21,7 +21,7 @@ Every row has a **payer** and a **belongs to**:
 3. **Sort**: unsorted rows come up one at a time, oldest first. Press **1** Split, **2** person 1, **3** person 2, **0** Skip, or **L** to come back to it later. If you've sorted the same merchant before, the card reminds you what you picked (it never picks for you). The **Ledger** next to it shows every row. Change any of them there, or tick several to assign in bulk (shift-click selects a range; ↑/↓ and the same number keys work on ledger rows).
 4. **Add expense** for cash withdrawals, cash purchases, pre-trip purchases, or a card total you don't want to import.
 5. Transactions that post late: click the card's pill under **Sources** and choose **Import more**. Rows already imported are skipped.
-6. **Save** writes a `.json` trip file you can **Open** again. A draft is also kept in the browser. **Export CSV** gives every row with its effect on the balance.
+6. **Save** writes a `.json` trip file you can open again from the **⋯** menu (New trip, Open…, Save as… live there). A draft is also kept in the browser. **Export CSV** gives every row with its effect on the balance.
 
 Shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+Z / Ctrl+Shift+Z undo/redo.
 
@@ -40,7 +40,7 @@ Lookups use OpenStreetMap (only the merchant name, city and country are sent, ne
 
 ## Sharing a trip
 
-On the website (not a copy opened from your computer), **Sign in** with Google, then click **Put online**. The trip moves into your online trips and the Share dialog opens: add your travel partner's Google account email. They sign in and find the trip under **Open** (or you send them the link).
+On the website (not a copy opened from your computer), **Sign in** with Google, then pick **Put online to share** from the **⋯** menu. The trip moves into your online trips and the Share dialog opens: add your travel partner's Google account email. They sign in and find the trip under **⋯ → Open…** (or you send them the link). On an online trip the blue button becomes **Share**.
 
 - Both of you see each other's sorting within a second or two. Edits are merged row by row, so sorting different rows at the same time never overwrites anything; only if you both change the very same row at the same moment does the later one win.
 - While you're both sorting, one of you works from the oldest charge forward and the other from the newest backward, so your Sort cards never show the same row. Your partner's avatar sits in the top bar (click it to jump to the row they have open), and their name tags the row in the ledger.

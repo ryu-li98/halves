@@ -392,6 +392,7 @@ if (typeof document !== "undefined") (function boot() {
 
   let pushT = 0;
   function persist() {
+    renderSync();
     if (online) { clearTimeout(pushT); pushT = setTimeout(() => hooks.push && hooks.push(), 450); return; }
     try { localStorage.setItem(DRAFT, JSON.stringify({ S, fileName, dirty })); } catch (e) { /* ignore */ }
   }
@@ -437,7 +438,7 @@ if (typeof document !== "undefined") (function boot() {
   function render() {
     const tn = $("#tripName"); if (document.activeElement !== tn) tn.value = S.name;
     document.title = (S.name && S.name !== "Untitled trip" ? S.name + " · " : "") + "Halves";
-    renderCurrency(); renderScale(); renderStrip(); renderInbox(); renderBoard();
+    renderCurrency(); renderScale(); renderStrip(); renderInbox(); renderBoard(); renderSync();
   }
 
   function renderCurrency() {
@@ -1087,7 +1088,9 @@ if (typeof document !== "undefined") (function boot() {
     let topY = a.bottom + 8, origin = "top";
     if (topY + h > innerHeight - 12 && a.top - 8 - h > 12) { topY = a.top - 8 - h; origin = "bottom"; }
     topY = Math.max(12, Math.min(topY, innerHeight - h - 12));
-    const left = Math.max(12, Math.min(a.left, innerWidth - w - 12));
+    // header menus hang right-aligned under their button; other popovers start at the anchor's left edge
+    const want = ps.kind.startsWith("cmenu") ? a.right - w : a.left;
+    const left = Math.max(8, Math.min(want, innerWidth - w - 8));
     pop.style.top = topY + "px"; pop.style.left = left + "px";
     pop.style.transformOrigin = `${Math.round(a.left + a.width / 2 - left)}px ${origin}`;
   }
@@ -1095,7 +1098,8 @@ if (typeof document !== "undefined") (function boot() {
     if (!ps) return;
     const a = ps.anchor; ps = null;
     if (pop.contains(document.activeElement)) document.activeElement.blur(); // commits a pending rename
-    a.removeAttribute("aria-expanded"); pop.hidden = true; pop.innerHTML = "";
+    if (a.getAttribute("aria-haspopup") === "menu") a.setAttribute("aria-expanded", "false"); else a.removeAttribute("aria-expanded");
+    pop.hidden = true; pop.innerHTML = "";
     if (refocus && a.isConnected) a.focus();
   }
   document.addEventListener("pointerdown", e => { if (ps && !pop.contains(e.target) && !ps.anchor.contains(e.target)) closePop(false); }, true);
@@ -1443,10 +1447,34 @@ if (typeof document !== "undefined") (function boot() {
     persist(); render(); status(`Opened ${name}`);
   }
   $("#fileOpen").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f) try { await load(await f.text(), f.name); } catch (err) { status("Couldn't open: " + err.message, true); } });
-  $("#bSave").addEventListener("click", () => save(false));
+  // the one primary pill: Save for a file, Share for an online trip
+  $("#bSave").addEventListener("click", e => { if (online && hooks.share) hooks.share(e.currentTarget); else save(false); });
   $("#bSaveAs").addEventListener("click", () => save(true));
   // signed in: Open lists your online trips first (cloud.js); otherwise it opens a file
-  $("#bOpen").addEventListener("click", e => { if (hooks.open && hooks.open(e.currentTarget)) return; open(); });
+  $("#bOpen").addEventListener("click", () => openFromMenu($("#bMore")));
+  function openFromMenu(anchor) { if (hooks.open && hooks.open(anchor)) return; open(); }
+
+  /* ⋯ menu: the occasional file actions. Each keeps its shortcut, which works without opening the menu. */
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const keys = (k, shift) => (MAC ? `${shift ? "⇧" : ""}⌘${k}` : `Ctrl+${shift ? "Shift+" : ""}${k}`);
+  $("#bMore").addEventListener("click", e => {
+    const btn = e.currentTarget;
+    if (ps && ps.anchor === btn) { closePop(true); return; }
+    const item = (m, label, k) => `<button type="button" class="cm-act" data-m="${m}" role="menuitem"><span>${label}</span>${k ? `<kbd>${k}</kbd>` : ""}</button>`;
+    const canPut = !online && hooks.signedIn && hooks.signedIn();
+    window.HalvesApp.openMenu(btn,
+      item("new", "New trip") + item("open", "Open…", keys("O")) +
+      `<div class="cm-sep"></div>` +
+      (canPut ? item("online", "Put online to share") : "") +
+      item("saveas", online ? "Download a copy" : "Save as…", keys("S", true)),
+      m => {
+        closePop(false);
+        if (m === "new") $("#bNew").click();
+        else if (m === "open") openFromMenu(btn);
+        else if (m === "online") hooks.putOnline && hooks.putOnline();
+        else if (m === "saveas") save(true);
+      }, "more-menu");
+  });
   $("#bNew").addEventListener("click", () => {
     leaveOnline();
     change(() => { S = fresh(); S.people = JSON.parse(undo[undo.length - 1]).people; }, "Started a new trip. Ctrl+Z brings the last one back.");
@@ -1515,7 +1543,44 @@ if (typeof document !== "undefined") (function boot() {
   addEventListener("beforeunload", () => { if (online) { if (hooks.push) hooks.push(); } else persist(); });
 
   /* ---------- interface for cloud.js (online, shared trips) ---------- */
-  function setSync(t, bad) { const el = $("#sync"); if (!el) return; el.textContent = t || ""; el.classList.toggle("bad", !!bad); }
+  /* the small save indicator left of the people: a cloud for online trips, a page for files.
+     The full sentence goes in its tooltip; news goes to the fading status notice. */
+  let syncText = "";
+  function setSync(t) { syncText = t || ""; renderSync(); }
+  const ICO = {
+    cloudOk: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h10.2a4.2 4.2 0 0 0 .5-8.4A6 6 0 0 0 6.1 9.3 4.6 4.6 0 0 0 7 18.5Z"/><path d="m9.6 13.6 1.9 1.9 3.5-3.6"/></svg>`,
+    cloudBusy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h10.2a4.2 4.2 0 0 0 .5-8.4A6 6 0 0 0 6.1 9.3 4.6 4.6 0 0 0 7 18.5Z"/><path class="spin" d="M12 11.2v4.6M9.9 13.6 12 11.4l2.1 2.2"/></svg>`,
+    cloudOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h10.2a4.2 4.2 0 0 0 .5-8.4A6 6 0 0 0 6.1 9.3 4.6 4.6 0 0 0 7 18.5Z"/><path d="M4 4l16 16"/></svg>`,
+    fileOk: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8Z"/><path d="M14 3.5V8h4.5"/><path d="m9.4 14 1.9 1.9 3.4-3.5"/></svg>`,
+    fileDirty: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8Z"/><path d="M14 3.5V8h4.5"/><circle class="dot" cx="12" cy="14.2" r="2.3" fill="currentColor" stroke="none"/></svg>`,
+  };
+  const SHARE_ICO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.3"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M16 5.2a3.3 3.3 0 0 1 0 6M17.8 14.4a5.5 5.5 0 0 1 2.7 5.1"/></svg>`;
+  var syncReady = true; // renderSync can be reached from persist() before these constants exist
+  function renderSync() {
+    if (!syncReady) return;
+    const el = $("#sync"), b = $("#bSave"); if (!el || !b) return;
+    let ico, label, cls, full;
+    if (online) {
+      full = syncText || "Online";
+      if (/^Saving/.test(full)) [ico, label, cls] = [ICO.cloudBusy, "Saving…", "busy"];
+      else if (/Offline|Can't reach|access|Couldn't/.test(full)) [ico, label, cls] = [ICO.cloudOff, "Offline", "warn"];
+      else if (/^Opening/.test(full)) [ico, label, cls] = [ICO.cloudBusy, "Opening…", "busy"];
+      else [ico, label, cls] = [ICO.cloudOk, "Saved", ""];
+    } else if (dirty || !fileName) {
+      full = fileName ? `Unsaved changes in ${fileName}` : "Not saved to a file yet (a draft is kept in this browser)";
+      [ico, label, cls] = [ICO.fileDirty, fileName ? "Unsaved" : "Not saved", "dirty"];
+    } else { full = `Saved to ${fileName}`; [ico, label, cls] = [ICO.fileOk, "Saved", ""]; }
+    el.className = "sync" + (cls ? " " + cls : "");
+    el.innerHTML = `${ico}<span>${label}</span>`;
+    el.title = full; el.setAttribute("aria-label", full);
+    const share = !!online;
+    if (b.classList.contains("share-btn") !== share) {
+      b.innerHTML = share ? `${SHARE_ICO}<span>Share</span>` : "Save";
+      b.classList.toggle("share-btn", share);
+      b.title = share ? "See who this trip is shared with, or share it" : "Save to a file";
+      b.setAttribute("aria-label", share ? "Share" : "Save");
+    }
+  }
   function resetView() { ui.sel.clear(); ui.later.clear(); ui.current = null; ui.lock = null; ui.filter = "all"; ui.src = "all"; closePop(false); }
   window.HalvesApp = {
     hooks,
@@ -1552,8 +1617,9 @@ if (typeof document !== "undefined") (function boot() {
         p.onclick = e => { const b = e.target.closest("[data-m]"); if (b) onPick(b.dataset.m); };
         p.onkeydown = e => {
           const items = $$("[data-m]", p), i = items.indexOf(document.activeElement);
-          if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(items.length - 1, i + 1)]?.focus(); }
-          else if (e.key === "ArrowUp") { e.preventDefault(); items[Math.max(0, i - 1)]?.focus(); }
+          if (!items.length) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
         };
         requestAnimationFrame(() => $("[data-m]", p)?.focus({ preventScroll: true }));
       });

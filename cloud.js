@@ -197,7 +197,6 @@ function openTrip(id) {
         TA.enterCloud({ id, owner: c.owner }, JSON.parse(local));
         startPresence(c);
         renderPeers();
-        renderShareBtn();
         if (TA.json() !== c.baseJ) push();
         else {
           clearPending(c);
@@ -259,7 +258,6 @@ function closeTrip(leaveApp, lastJ) {
   }
   TA.setSync("");
   renderPeers();
-  renderShareBtn();
 }
 
 /* app.js is leaving the online trip (New, Open a file, another online trip): send anything unsent first */
@@ -603,7 +601,7 @@ function closeShare() {
   if (!el) return;
   el.hidden = true;
   shareOpen = false;
-  $("bShare")?.focus();
+  $("bSave")?.focus();
 }
 function renderShare(msg, bad) {
   const el = $("share");
@@ -723,14 +721,6 @@ function renderAcct() {
     b.setAttribute("aria-label", "Sign in with Google");
     b.removeAttribute("aria-haspopup");
   }
-  renderShareBtn();
-}
-function renderShareBtn() {
-  const b = $("bShare");
-  if (!b) return;
-  b.hidden = !me;
-  b.textContent = cur ? "Share" : "Put online";
-  b.title = cur ? "See who this trip is shared with, or share it" : "Put this trip online so you can share it";
 }
 
 onAuthStateChanged(auth, (u) => {
@@ -783,6 +773,9 @@ onAuthStateChanged(auth, (u) => {
 TA.hooks.push = push;
 TA.hooks.leave = onLeave;
 TA.hooks.rendered = () => cur && cur.sendPresence && cur.sendPresence(false);
+TA.hooks.share = () => (cur ? openShare() : putOnline());
+TA.hooks.putOnline = () => putOnline();
+TA.hooks.signedIn = () => !!me;
 TA.hooks.open = (btn) => {
   if (!me) return false;
   if (TA.menuAnchor() === btn && document.querySelector(".pop.trips-menu")) closeMenu();
@@ -796,9 +789,6 @@ document.addEventListener("click", (ev) => {
   if (b.id === "f-acct") {
     if (TA.menuAnchor() === b) return closeMenu();
     me ? openAcctMenu(b) : signIn();
-  } else if (b.id === "bShare") {
-    if (cur) openShare();
-    else putOnline();
   } else if (b.dataset.peer) {
     const p = livePeers().find((x) => x.email === b.dataset.peer);
     if (p && p.row) TA.goToRow(p.row);
