@@ -16,9 +16,9 @@ Every row has a **payer** and a **belongs to**:
 
 ## Workflow
 
-1. Set the trip name, local currency and cash exchange rate in the top bar. The balance bar below it shows who owes whom, what each person paid and their share, and how much is sorted.
+1. Set the trip name in the top bar. Amounts are in dollars, as your card charged them. The balance bar below it shows who owes whom, what each person paid and their share, and how much is sorted.
 2. **Import statement**: a CSV or .xlsx export from any card (Amex, Chase, Capital One, Discover, Citi, Apple Card and Bank of America are recognized; anything else, pick the columns yourself). Choose which card it is and who pays it. The column setup is remembered per card.
-3. **Sort**: unsorted rows come up one at a time, oldest first. Press **1** Split, **2** person 1, **3** person 2, **0** Skip, or **L** to come back to it later. If you've sorted the same merchant before, the card reminds you what you picked (it never picks for you). The **Ledger** next to it shows every row. Change any of them there, or tick several to assign in bulk (shift-click selects a range; ↑/↓ and the same number keys work on ledger rows).
+3. **Sort**: unsorted rows come up one at a time, oldest first. Press **1** Split, **2** person 1, **3** person 2, **0** Skip, or **L** to come back to it later (or use the Split / person / Skip buttons on the row in the ledger). Under the card, **Where it went** breaks the trip's spending down by category, from the statement's Category column (skipped rows don't count). If you've sorted the same merchant before, the card reminds you what you picked (it never picks for you). The **Ledger** next to it shows every row. Change any of them there, or tick several to assign in bulk (shift-click selects a range; ↑/↓ and the same number keys work on ledger rows).
 4. **Add expense** for cash withdrawals, cash purchases, pre-trip purchases, or a card total you don't want to import.
 5. Transactions that post late: click the card's pill under **Sources** and choose **Import more**. Rows already imported are skipped.
 6. **Save** writes a `.json` trip file you can open again from the **⋯** menu (New trip, Open…, Save as… live there). A draft is also kept in the browser. **Export CSV** gives every row with its effect on the balance.

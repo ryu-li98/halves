@@ -14,16 +14,10 @@
 </head>
 <body>
 
-<!-- Slim frosted bar: trip, currency, header controls -->
+<!-- Slim frosted bar: trip name, header controls -->
 <header class="top" id="top">
   <div class="bar">
     <input id="tripName" class="inline title-in" aria-label="Trip name" value="Untitled trip" spellcheck="false">
-    <div class="fx" title="Used to convert cash and other expenses you enter in local currency. Card rows use the USD amount your bank charged.">
-      <select class="field plain" id="currency" aria-label="Local currency"></select>
-      <span class="num fxeq">1 USD =</span>
-      <input type="number" class="field num" id="rate" step="0.0001" min="0" aria-label="Cash exchange rate">
-      <span id="rateCur" class="num fxeq">JPY</span>
-    </div>
     <!-- save indicator · people · Save/Share · ⋯ · theme -->
     <div class="hbtns" id="cloud">
       <span class="sync" id="sync" aria-live="polite"></span>

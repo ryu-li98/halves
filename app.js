@@ -438,16 +438,7 @@ if (typeof document !== "undefined") (function boot() {
   function render() {
     const tn = $("#tripName"); if (document.activeElement !== tn) tn.value = S.name;
     document.title = (S.name && S.name !== "Untitled trip" ? S.name + " · " : "") + "Halves";
-    renderCurrency(); renderScale(); renderStrip(); renderInbox(); renderBoard(); renderSync();
-  }
-
-  function renderCurrency() {
-    const sel = $("#currency");
-    if (!sel.options.length) sel.innerHTML = Core.CURRENCIES.map(c => `<option value="${c[0]}">${c[0]} · ${esc(c[1])}</option>`).join("");
-    sel.value = S.currency;
-    const r = $("#rate"); if (document.activeElement !== r) r.value = S.rate;
-    r.disabled = S.currency === "USD";
-    $("#rateCur").textContent = S.currency;
+    renderScale(); renderStrip(); renderInbox(); renderBoard(); renderSync();
   }
 
   function counts() {
@@ -560,6 +551,46 @@ if (typeof document !== "undefined") (function boot() {
   }
   // A loose merchant key so "AplPay MOBILE ICOCA OSAKA JP" matches its other charges.
   const merchantKey = d => d.toUpperCase().replace(/^(APLPAY|SQ \*|TST\*|PAYPAL \*)\s*/, "").replace(/[^A-Z ]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
+  /* ---------- where the money went: categories ---------- */
+  // the statement's own category (Amex "Restaurant-Bar & Café", Chase "Food & Drink", ...) grouped into plain names
+  const CAT_COLOR = { "Food & drink": "#ff9f0a", Groceries: "#30d158", Shopping: "#bf5af2", Lodging: "#64d2ff", "Flights & tours": "#0a84ff",
+    Transport: "#ffd60a", "Phone & internet": "#5e5ce6", Activities: "#ff375f", Health: "#63e6e2", Cash: "#ac8e68", "Pre-trip": "#d86d3a", Other: "#8e8e93" };
+  function categoryOf(t) {
+    if (t.manual) return t.kind === "cash" || t.kind === "cashbuy" ? "Cash" : t.kind === "pretrip" ? "Pre-trip" : "Other";
+    const c = field(t, /categor/i);
+    if (!c) return "Other";
+    if (/grocer|supermarket/i.test(c)) return "Groceries";
+    if (/restaurant|bar\b|caf[eé]|food|dining|drink/i.test(c)) return "Food & drink";
+    if (/lodging|hotel/i.test(c)) return "Lodging";
+    if (/airline|air travel|travel agenc|flight/i.test(c)) return "Flights & tours";
+    if (/transport|taxi|rail|transit|gas|fuel|parking|car rental|auto/i.test(c)) return "Transport";
+    if (/communication|internet|phone|telecom|cable/i.test(c)) return "Phone & internet";
+    if (/pharmac|drug|health|medical/i.test(c)) return "Health";
+    if (/entertainment|recreation|amusement|attraction/i.test(c)) return "Activities";
+    if (/merchandise|retail|shop|store|cloth|electronic|book|department|hardware/i.test(c)) return "Shopping";
+    if (/travel/i.test(c)) return "Flights & tours";
+    return "Other";
+  }
+  function categoriesHTML() {
+    const tot = new Map();
+    for (const t of S.txns) {
+      if (t.owner === "skip") continue;
+      const g = categoryOf(t);
+      tot.set(g, (tot.get(g) || 0) + Core.usd(t, S));
+    }
+    let other = tot.get("Other") || 0; tot.delete("Other");
+    let rows = [...tot].filter(([, v]) => Math.abs(v) >= 0.005).sort((a, b) => b[1] - a[1]);
+    other += rows.slice(7).reduce((s, [, v]) => s + v, 0); rows = rows.slice(0, 7);
+    if (Math.abs(other) >= 0.005) rows.push(["Other", other]);
+    const sum = rows.reduce((s, [, v]) => s + v, 0);
+    if (!rows.length || sum <= 0) return "";
+    return `<div class="cats" aria-label="Spending by category">
+      <div class="ch"><b>Where it went</b><span class="num">${money(sum)}</span></div>
+      <div class="cbar" aria-hidden="true">${rows.filter(([, v]) => v > 0).map(([g, v]) => `<i style="--c:${CAT_COLOR[g]};flex:${v}" title="${esc(g)} ${money(v)}"></i>`).join("")}</div>
+      <div class="clist">${rows.map(([g, v]) => `<div class="crow" style="--c:${CAT_COLOR[g]}"><i></i><span>${esc(g)}</span><b class="num">${money(v)}</b><em class="num">${Math.round(v / sum * 100)}%</em></div>`).join("")}</div>
+    </div>`;
+  }
+
   function drawInbox() {
     const { q, list } = inboxList(), box = $("#inbox");
     const picked = ui.current && S.txns.find(x => x.id === ui.current);
@@ -580,6 +611,8 @@ if (typeof document !== "undefined") (function boot() {
     if (!t) {
       box.innerHTML = head + `<div class="tcard done">${S.txns.length ? `<div class="tickbig" aria-hidden="true"></div><b>Everything's sorted</b><p>Every row counts toward the balance. Change any of them in the ledger.</p>`
         : `<b>Nothing to sort yet</b><p>Import a statement and its rows will come up here one at a time.</p>`}</div>`;
+      const cats = categoriesHTML();
+      if (cats) box.querySelector(".tcard.done").insertAdjacentHTML("beforeend", `<div class="done-cats">${cats}</div>`);
       return;
     }
     const p = Core.payerOf(t, S), pc = p === "pool" ? "#8e8e93" : PEOPLE()[p]?.color, pn = p === "pool" ? "shared cash" : PEOPLE()[p]?.name;
@@ -595,7 +628,6 @@ if (typeof document !== "undefined") (function boot() {
       ? [["Type", Core.KINDS[t.kind || "other"].replace(/s$/, "")], t.cur && t.cur !== "USD" ? ["Converted at", `1 USD = ${S.rate} ${t.cur}`] : null].filter(Boolean)
       : (t.extra || []);
     const det = detRows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
-    const ch = (o, label, col, k) => `<button class="choice" data-o="${o}" style="--oc:${col}" aria-pressed="${String(t.owner) === String(o)}"><i></i><span>${esc(label)}</span><kbd>${k}</kbd></button>`;
     const resort = t.owner != null;
     box.innerHTML = head + `
       <div class="tcard" tabindex="0" data-id="${t.id}" aria-label="${esc(t.desc)}, ${money(Core.usd(t, S))}. Press 1 Split, 2 ${esc(A.name)}, 3 ${esc(B.name)}, 0 Skip${resort ? "" : ", L for later"}.">
@@ -614,10 +646,8 @@ if (typeof document !== "undefined") (function boot() {
         </div>
         <div class="perf" aria-hidden="true"></div>
         <div class="tbot">
-          <div class="choices" role="group" aria-label="Who is this for?">
-            ${ch("shared", "Split", "var(--fg)", 1)}${ch(0, A.name, A.color, 2)}${ch(1, B.name, B.color, 3)}${ch("skip", "Skip", "var(--faint)", 0)}
-          </div>
-          <div class="tfoot"><span class="hint" style="margin:0">${resort ? `Currently ${esc(ownLabel(t.owner)[0])}` : "Who is this for?"}</span><span>${resort
+          ${categoriesHTML()}
+          <div class="tfoot"><span>${resort
             ? `<button class="btn small ghost" data-back>Back to unsorted</button>`
             : `<button class="btn small ghost" data-later>Later <kbd style="font-size:11px;opacity:.6">L</kbd></button>`}<button class="btn small ghost" data-undo ${undo.length ? "" : "disabled"}>Undo</button></span></div>
         </div>
@@ -786,8 +816,6 @@ if (typeof document !== "undefined") (function boot() {
   /* ---------- header / settings events ---------- */
   $("#tripName").addEventListener("change", e => change(() => { S.name = e.target.value.trim() || "Untitled trip"; }));
   $("#tripName").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
-  $("#currency").addEventListener("change", e => change(() => { S.currency = e.target.value; if (S.currency === "USD") S.rate = 1; }));
-  $("#rate").addEventListener("change", e => { const v = parseFloat(e.target.value); if (v > 0) change(() => { S.rate = v; }); else { e.target.value = S.rate; status("Rate must be more than 0.", true); } });
   function blurOnEnter(e) { if (e.key === "Enter" && e.target.matches("input")) e.target.blur(); }
   function srcChange(e) {
     const t = e.target;
@@ -1053,9 +1081,7 @@ if (typeof document !== "undefined") (function boot() {
   inbox.addEventListener("click", e => {
     const card = inbox.querySelector(".tcard"); if (!card) return;
     const id = card.dataset.id;
-    const c = e.target.closest(".choice");
     ui.inboxFocus = true;
-    if (c) { inboxAssign(id, parseOwner(c.dataset.o)); return; }
     if (e.target.closest("[data-later]")) { ui.later.add(id); renderInbox(); return; }
     if (e.target.closest("[data-back]")) { ui.current = null; change(() => { S.txns.find(x => x.id === id).owner = null; }); return; }
     if (e.target.closest("[data-undo]")) doUndo(-1);
